@@ -1,0 +1,2 @@
+APP_NAME = "PB PDF"
+APP_VERSION = "1.1.0"

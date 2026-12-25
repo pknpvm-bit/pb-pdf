@@ -1,0 +1,8 @@
+PySide6>=6.6
+PyMuPDF>=1.24.5
+numpy
+python-docx
+openpyxl
+python-pptx
+pdf2docx
+pywin32; sys_platform == "win32"
