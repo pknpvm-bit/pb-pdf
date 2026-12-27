@@ -22,7 +22,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-build.txt
-          try { pip install -r requirements-optional.txt } catch { Write-Host "pdf2docx skipped" }
 
       - name: Quick self-test (imports + core PDF functions)
         shell: pwsh
@@ -37,18 +36,33 @@ jobs:
           $src = "C:\Program Files\Tesseract-OCR"
           New-Item -ItemType Directory -Force build\tesseract | Out-Null
           Copy-Item "$src\*" build\tesseract -Recurse -Force
-          Get-ChildItem build\tesseract\tessdata -Filter *.traineddata | Remove-Item -Force
-          foreach ($l in "eng","ben","hin","osd") {
-            $ok = $false
-            for ($i = 0; $i -lt 3 -and -not $ok; $i++) {
-              try {
-                Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_best/raw/main/$l.traineddata" -OutFile "build\tesseract\tessdata\$l.traineddata"
-                $ok = $true
-              } catch { Start-Sleep -Seconds 5 }
+          $td = "build\tesseract\tessdata"
+          New-Item -ItemType Directory -Force $td | Out-Null
+          New-Item -ItemType Directory -Force "$td\configs" | Out-Null
+          Get-ChildItem $td -Filter *.traineddata | Remove-Item -Force
+
+          function Fetch($urls, $out) {
+            foreach ($u in $urls) {
+              curl.exe -fsSL --retry 3 --retry-delay 3 -o $out $u
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 1000) { return }
+              Write-Host "failed: $u"
             }
-            if (-not $ok) { throw "download failed: $l" }
+            throw "download failed: $out"
           }
-          Get-ChildItem build\tesseract\tessdata | Select-Object Name, Length
+
+          foreach ($l in "eng","ben","hin","osd") {
+            Fetch @("https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/$l.traineddata",
+                    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$l.traineddata") "$td\$l.traineddata"
+          }
+          foreach ($c in "pdf","tsv","txt") {
+            if (-not (Test-Path "$td\configs\$c")) {
+              Fetch @("https://raw.githubusercontent.com/tesseract-ocr/tesseract/main/tessdata/configs/$c") "$td\configs\$c"
+            }
+          }
+          if (-not (Test-Path "$td\pdf.ttf")) {
+            Fetch @("https://raw.githubusercontent.com/tesseract-ocr/tesseract/main/tessdata/pdf.ttf") "$td\pdf.ttf"
+          }
+          Get-ChildItem $td -Recurse | Select-Object FullName, Length
 
       - name: Build app with PyInstaller
         shell: pwsh
@@ -58,7 +72,8 @@ jobs:
             --add-data "assets;assets" `
             --hidden-import pythoncom --hidden-import win32com.client `
             --hidden-import PySide6.QtTextToSpeech --hidden-import PySide6.QtPrintSupport `
-            --collect-submodules pdf2docx `
+            --collect-all pyhanko --collect-all pyhanko_certvalidator --collect-all pdf2docx --collect-all docx --collect-all pptx --collect-all openpyxl `
+            --hidden-import cv2 --hidden-import fitz --hidden-import PySide6.QtNetwork --hidden-import fontTools `
             --exclude-module tkinter `
             main.py
 
